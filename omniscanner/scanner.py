@@ -110,4 +110,4 @@ def scan(
 
                 stats.files_matched += 1
                 stats.bytes_matched += st.st_size
-                yield FileInfo(entry.path, st.st_size, st.st_mtime_ns)
+                yield FileInfo(entry.path, st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino)

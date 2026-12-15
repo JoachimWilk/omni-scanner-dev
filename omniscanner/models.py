@@ -23,6 +23,8 @@ class FileInfo:
     path: str
     size: int
     mtime_ns: int
+    st_dev: int = 0
+    st_ino: int = 0
 
 
 @dataclass

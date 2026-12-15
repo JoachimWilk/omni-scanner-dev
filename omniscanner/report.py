@@ -12,6 +12,8 @@ from . import __version__
 from .config import GIANT_THRESHOLD, get_file_type
 from .core import ScanResult
 
+__all__ = ["build_data", "write_json", "write_html", "write_csv", "write_copies"]
+
 _TEMPLATE = Path(__file__).with_name("templates") / "report.html"
 
 
@@ -80,3 +82,19 @@ def write_csv(path: Path, data: Dict[str, Any]) -> None:
             for e in g["entries"]:
                 w.writerow([i, g["digest"], g["size"], e["action"], e["type"], e["path"],
                             "; ".join(e["hints"])])
+
+
+def write_copies(path: Path, data: Dict[str, Any]) -> None:
+    """Zapisz ścieżki plików oznaczonych jako kopie (po jednej w linii) do pliku tekstowego.
+
+    Tylko pliki z akcją COPY (proponowane kopie do rozważenia) trafiają do pliku;
+    propozycje oryginałów (KEEP) są pomijane. Plik jest kodowany UTF-8, a nazwy
+    nienadające się do UTF-8 są escapowane (tak jak w write_csv), by nie rzucić
+    wyjątku przy zapisie.
+    """
+    lines = [e["path"] for g in data["groups"] for e in g["entries"] if e["action"] == "copy"]
+    Path(path).write_text(
+        "\n".join(lines) + ("\n" if lines else ""),
+        encoding="utf-8",
+        errors="backslashreplace",
+    )

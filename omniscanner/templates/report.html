@@ -6,6 +6,17 @@
 <title>OmniScanner – Raport duplikatów</title>
 <style>
   :root { --primary:#2563eb; --bg:#f1f5f9; --text:#1e293b; --muted:#64748b; --success:#22c55e; --warning:#f59e0b; }
+  body.dark { --bg:#0f172a; --text:#f1f5f9; --muted:#94a3b8; }
+  body.dark .header, body.dark .card, body.dark .controls { background:#1e293b; border-color:#334155; color:var(--text); }
+  body.dark .stat, body.dark .ginfo { background:#334155; border-color:#334155; color:var(--muted); }
+  body.dark .notice { background:#1e1b4b; border-color:#5b21b6; color:#a5b4fc; }
+  body.dark th { background:#334155; color:#cbd5e1; }
+  body.dark td { border-bottom-color:#334155; color:var(--text); }
+  body.dark .path { color:#cbd5e1; }
+  body.dark .bar { background:#334155; }
+  .bar { height:8px; background:#e2e8f0; border-radius:4px; overflow:hidden; margin:6px 0 2px 0; }
+  .bar-fill { height:100%; background:var(--primary); width:0%; }
+  .bar-label { font-size:10px; color:var(--muted); }
   * { box-sizing: border-box; }
   body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); margin:0; padding:20px; line-height:1.5; }
   .container { max-width:1300px; margin:0 auto; }
@@ -42,6 +53,16 @@
   .more { text-align:center; margin:24px 0; }
   .empty { text-align:center; color:var(--muted); padding:40px; }
   [hidden] { display:none !important; }
+  @media print {
+    body { background:#fff; color:#000; padding:0; font-size:12px; }
+    .container { max-width:none; }
+    .controls, .more, button.copy { display:none !important; }
+    .card { page-break-inside:avoid; margin-bottom:10px; border:1px solid #999; box-shadow:none; background:#fff; }
+    .badge { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    .bar { background:#ddd; }
+    .bar-fill { background:#999; }
+    #empty { display:none !important; }
+  }
 </style>
 </head>
 <body>
@@ -64,7 +85,7 @@
   const LABEL = { photo: 'ZDJĘCIE', video: 'WIDEO', doc: 'DOKUMENT', other: 'INNY' };
   const ACTION = { keep: 'ZACHOWAJ (ORYGINAŁ?)', copy: 'KOPIA – DO ROZWAŻENIA' };
   const PAGE = 40;
-  const state = { filter: 'all', query: '', onlyCopies: false, shown: PAGE };
+  const state = { filter: 'all', query: '', onlyCopies: false, shown: PAGE, dark: localStorage.getItem('omniscanner-dark') === 'true' };
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -118,6 +139,19 @@
   cb.addEventListener('change', () => { state.onlyCopies = cb.checked; render(); });
   lab.appendChild(cb); lab.appendChild(document.createTextNode('Ukryj proponowane oryginały'));
   controls.appendChild(lab);
+  const themeBtn = el('button', '', '🌓');
+  themeBtn.title = 'Tryb ciemny / jasny';
+  themeBtn.addEventListener('click', function () {
+    state.dark = !state.dark;
+    localStorage.setItem('omniscanner-dark', String(state.dark));
+    applyTheme();
+  });
+  controls.appendChild(themeBtn);
+  function applyTheme() {
+    document.body.classList.toggle('dark', state.dark);
+    themeBtn.textContent = state.dark ? '☀️' : '🌓';
+  }
+  applyTheme();
 
   function groupVisible(g) {
     if (state.filter === 'giant' && g.size < D.giant_threshold) return false;
@@ -126,13 +160,19 @@
     return true;
   }
 
-  function card(g) {
+  function card(g, maxWasted) {
     const c = el('div', 'card');
     const info = el('div', 'ginfo');
     info.appendChild(el('span', '', 'Hash: ' + g.digest.slice(0, 12) + '…'));
     info.appendChild(el('span', '', 'Plików: ' + g.entries.length + ' | Rozmiar: ' + fmtSize(g.size) +
                         ' | Do odzyskania: ' + fmtSize(g.wasted)));
     c.appendChild(info);
+    var bar = el('div', 'bar');
+    var fill = el('div', 'bar-fill');
+    fill.style.width = (maxWasted ? Math.round(g.wasted / maxWasted * 100) : 0) + '%';
+    bar.appendChild(fill);
+    c.appendChild(bar);
+    c.appendChild(el('div', 'bar-label', 'Do odzyskania: ' + fmtSize(g.wasted)));
     const table = el('table');
     const head = el('tr');
     [['Typ', 'c-type'], ['Nazwa i rozmiar', 'c-name'], ['Sugestia', 'c-act'], ['Pełna lokalizacja', '']]
@@ -168,12 +208,15 @@
   function render() {
     results.textContent = '';
     const vis = D.groups.filter(groupVisible);
-    vis.slice(0, state.shown).forEach(g => results.appendChild(card(g)));
+    var maxWasted = Math.max.apply(null, [0].concat(vis.map(function (g) { return g.wasted; })));
+    vis.slice(0, state.shown).forEach(function (g) { results.appendChild(card(g, maxWasted)); });
     more.hidden = vis.length <= state.shown;
     more.textContent = 'Pokaż więcej grup (' + Math.min(state.shown, vis.length) + ' / ' + vis.length + ')';
     empty.hidden = vis.length > 0;
   }
   render();
+  window.addEventListener('beforeprint', function () { state.shown = Infinity; render(); });
+  window.addEventListener('afterprint', function () { state.shown = PAGE; render(); });
 })();
 </script>
 </body>

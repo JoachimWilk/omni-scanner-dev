@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import os
 import re
+import sys
+import time
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from . import hashing
 from .hashing import HashCache
 from .models import Action, DuplicateGroup, Entry, FileInfo
-from .progress import Progress
+from .progress import Progress, fmt_bytes, fmt_eta
 from .scanner import ScanStats
 
 # --- Heurystyka "który plik jest oryginałem" ---------------------------------------------------
@@ -61,13 +64,8 @@ def _drop_hardlinks(files: List[FileInfo]) -> Tuple[List[FileInfo], int]:
     seen = set()
     unique: List[FileInfo] = []
     for fi in files:
-        try:
-            st = os.stat(fi.path)
-        except OSError:
-            unique.append(fi)  # błąd odczytu zostanie zgłoszony w etapie hashowania
-            continue
-        if st.st_ino:
-            key = (st.st_dev, st.st_ino)
+        if fi.st_dev and fi.st_ino:
+            key = (fi.st_dev, fi.st_ino)
             if key in seen:
                 continue
             seen.add(key)
@@ -96,6 +94,14 @@ def _digest(
     return digest
 
 
+def _full_hash_worker(path: str) -> Optional[str]:
+    """Worker function for parallel full-hash verification. Runs in a subprocess."""
+    try:
+        return hashing.full_hash(path)
+    except OSError:
+        return None
+
+
 def find_duplicates(
     files: Iterable[FileInfo],
     cache: HashCache,
@@ -103,6 +109,7 @@ def find_duplicates(
     *,
     progress: bool = False,
     say: Callable[[str], None] = lambda _m: None,
+    workers: int = 1,
 ) -> List[DuplicateGroup]:
     by_size: Dict[int, List[FileInfo]] = defaultdict(list)
     for fi in files:
@@ -142,18 +149,90 @@ def find_duplicates(
     total_bytes = sum(size * len(g) for size, g in need_full)
     say(f"KROK 3/3: Pełna weryfikacja SHA-256 ({len(need_full)} grup, "
         f"{total_bytes / 1024**3:.2f} GB do odczytania)...")
-    prog = Progress("Weryfikacja", total_bytes, "bytes", enabled=progress)
+
+    if workers > 1:
+        _verify_parallel(need_full, cache, stats, total_bytes, progress, confirmed)
+    else:
+        prog = Progress("Weryfikacja", total_bytes, "bytes", enabled=progress)
+        for size, group in need_full:
+            by_digest: Dict[str, List[FileInfo]] = defaultdict(list)
+            for fi in group:
+                d = _digest(fi, "full", cache, stats, on_bytes=prog.advance)
+                if d:
+                    by_digest[d].append(fi)
+            for digest, same in by_digest.items():
+                if len(same) > 1:
+                    confirmed.append((digest, size, same))
+        prog.finish()
+
+    groups = [build_group(d, s, f) for d, s, f in confirmed]
+    groups.sort(key=lambda g: (-g.wasted, g.digest))
+    return groups
+
+
+def _verify_parallel(
+    need_full: List[Tuple[int, List[FileInfo]]],
+    cache: HashCache,
+    stats: ScanStats,
+    total_bytes: int,
+    progress: bool,
+    confirmed: List[Tuple[str, int, List[FileInfo]]],
+) -> None:
+    """Pełna weryfikacja SHA-256 z wykorzystaniem wielu procesów."""
+    # Faza 1: sprawdź cache, zebierz pliki do zahashowania.
+    uncached: List[FileInfo] = []
+    cached_results: Dict[str, str] = {}  # path -> digest
+    for size, group in need_full:
+        for fi in group:
+            cached = cache.get(fi, "full")
+            if cached:
+                cached_results[fi.path] = cached
+            else:
+                uncached.append(fi)
+
+    # Faza 2: hashuj pliki do zahashowania równolegle.
+    if not uncached:
+        if progress:
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+    else:
+        bytes_done = 0
+        start = time.time()
+        max_workers = min(os.cpu_count() or 1, len(uncached))
+        with ProcessPoolExecutor(max_workers=max_workers) as executor:
+            future_to_fi = {executor.submit(_full_hash_worker, fi.path): fi for fi in uncached}
+            for future in as_completed(future_to_fi):
+                fi = future_to_fi[future]
+                try:
+                    digest = future.result()
+                except Exception:
+                    digest = None
+                if digest:
+                    cached_results[fi.path] = digest
+                    cache.put(fi, "full", digest)
+                bytes_done += fi.size
+                if progress:
+                    now = time.time()
+                    frac = min(bytes_done / total_bytes, 1.0) if total_bytes else 1.0
+                    elapsed = now - start
+                    eta = fmt_eta(elapsed / frac - elapsed) if frac > 0.01 else "--:--"
+                    sys.stdout.write(
+                        f"\r  Weryfikacja: {fmt_bytes(bytes_done)} / {fmt_bytes(total_bytes)} "
+                        f"({frac:4.0%})  ETA {eta}      "
+                    )
+                    sys.stdout.flush()
+
+    if progress:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+
+    # Faza 3: pogrupuj wyniki po trawie.
     for size, group in need_full:
         by_digest: Dict[str, List[FileInfo]] = defaultdict(list)
         for fi in group:
-            d = _digest(fi, "full", cache, stats, on_bytes=prog.advance)
+            d = cached_results.get(fi.path)
             if d:
                 by_digest[d].append(fi)
         for digest, same in by_digest.items():
             if len(same) > 1:
                 confirmed.append((digest, size, same))
-    prog.finish()
-
-    groups = [build_group(d, s, f) for d, s, f in confirmed]
-    groups.sort(key=lambda g: (-g.wasted, g.digest))
-    return groups

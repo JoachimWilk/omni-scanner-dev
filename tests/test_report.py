@@ -2,11 +2,12 @@ import json
 import os
 import re
 import unittest
+from unittest.mock import patch
 
 from omniscanner.cli import main, normalize_path
 from omniscanner.config import parse_size
 from omniscanner.core import run_scan
-from omniscanner.report import build_data, write_csv, write_html, write_json
+from omniscanner.report import build_data, write_csv, write_copies, write_html, write_json
 from tests.helpers import TmpCase
 
 IMG = frozenset({".jpg"})
@@ -69,6 +70,55 @@ class ReportTests(TmpCase):
     def test_cli_bad_path_returns_error(self):
         self.assertEqual(main(["--mode", "1", "--path", str(self.root / "nie_ma"),
                                "--out", str(self.root / "o")]), 1)
+
+
+    def test_write_copies_only_copy_entries(self):
+        self.make("a/foto.jpg", b"x" * 2048)
+        self.make("b/kopia_foto.jpg", b"x" * 2048)
+        r = run_scan(str(self.root), IMG)
+        self.assertEqual(len(r.groups), 1)
+        data = build_data(r, str(self.root), "test")
+        out = self.root / "copies.txt"
+        write_copies(out, data)
+        content = out.read_text(encoding="utf-8")
+        expected = [e["path"] for e in data["groups"][0]["entries"] if e["action"] == "copy"]
+        self.assertEqual(content.splitlines(), expected)
+        self.assertTrue(content.endswith("\n"))
+
+    def test_write_copies_empty_when_no_groups(self):
+        self.make("unikalne.jpg", b"x" * 2048)
+        r = run_scan(str(self.root), IMG)
+        data = build_data(r, str(self.root), "test")
+        out = self.root / "copies.txt"
+        write_copies(out, data)
+        self.assertEqual(out.read_text(encoding="utf-8"), "")
+
+    def test_cli_export_copies(self):
+        self.make("a/foto.jpg", b"x" * 2048)
+        self.make("b/kopia_foto.jpg", b"x" * 2048)
+        out = self.root.parent / (self.root.name + "_out")
+        copies = self.root.parent / (self.root.name + "_copies.txt")
+        self.addCleanup(lambda: __import__("shutil").rmtree(out, ignore_errors=True))
+        self.addCleanup(lambda: copies.unlink(missing_ok=True))
+        rc = main(["--mode", "1", "--path", str(self.root), "--out", str(out),
+                   "--export-copies", str(copies)])
+        self.assertEqual(rc, 0)
+        lines = copies.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].endswith("kopia_foto.jpg"))
+
+    def test_interactive_cli_produces_reports(self):
+        """Tryb dialogowy (brak --mode/--path) z zasymulowanym inputem."""
+        self.make("a/foto.jpg", b"x" * 2048)
+        self.make("b/kopia_foto.jpg", b"x" * 2048)
+        out = self.root.parent / (self.root.name + "_out")
+        self.addCleanup(lambda: __import__("shutil").rmtree(out, ignore_errors=True))
+        # odpowiedzi: wybór trybu, ścieżka, enter kończący
+        with patch("builtins.input", side_effect=["2", str(self.root), ""]):
+            rc = main(["--out", str(out)])
+        self.assertEqual(rc, 0)
+        self.assertGreaterEqual(len(list(out.glob("raport_*.html"))), 1)
+        self.assertGreaterEqual(len(list(out.glob("wyniki_*.json"))), 1)
 
 
 class UtilTests(unittest.TestCase):

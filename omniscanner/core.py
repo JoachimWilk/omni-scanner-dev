@@ -31,6 +31,7 @@ def run_scan(
     cache_path: Optional[Path] = None,
     progress: bool = False,
     say: Optional[Callable[[str], None]] = None,
+    workers: int = 1,
 ) -> ScanResult:
     say = say or (lambda _m: None)
     stats = ScanStats()
@@ -41,5 +42,6 @@ def run_scan(
         f"(pominięto folderów: {stats.dirs_excluded}).")
     # `with` gwarantuje zapis cache także po Ctrl+C – kolejny skan wznowi pracę niemal od razu.
     with HashCache(cache_path) as cache:
-        groups = find_duplicates(files, cache, stats, progress=progress, say=say)
+        groups = find_duplicates(files, cache, stats, progress=progress, say=say,
+                                 workers=workers)
     return ScanResult(groups, stats)

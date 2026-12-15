@@ -35,12 +35,17 @@ def full_hash(path: str, on_bytes: Optional[Callable[[int], None]] = None) -> st
 def sample_hash(path: str, size: int) -> str:
     """Hash trzech próbek: początek, środek, koniec. Filtr wstępny, NIE dowód identyczności."""
     sha = hashlib.sha256()
-    with open(path, "rb") as f:
-        sha.update(f.read(SAMPLE_SIZE))
+    buf = bytearray(SAMPLE_SIZE)
+    view = memoryview(buf)
+    with open(path, "rb", buffering=0) as f:
+        n = f.readinto(buf)
+        sha.update(view[:n])
         f.seek(max(size // 2 - SAMPLE_SIZE // 2, 0))
-        sha.update(f.read(SAMPLE_SIZE))
+        n = f.readinto(buf)
+        sha.update(view[:n])
         f.seek(max(size - SAMPLE_SIZE, 0))
-        sha.update(f.read(SAMPLE_SIZE))
+        n = f.readinto(buf)
+        sha.update(view[:n])
     return sha.hexdigest()
 
 
