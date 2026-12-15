@@ -14,11 +14,12 @@ Skaner **niczego nie usuwa ani nie modyfikuje**. Decyzję podejmujesz Ty.
 ## 🚀 Szybki start
 
 ```bash
-python omni_scanner.py                      # tryb interaktywny (dialog)
-python omni_scanner.py --mode 2 --path D:\  # tryb nieinteraktywny
+python -m omniscanner                       # tryb interaktywny (dialog)
+python omni_scanner.py                      # to samo, kompatybilny z v1.4
+python -m omniscanner --mode 2 --path D:\ --workers 2 --export-copies kopie.txt --csv
 ```
 
-Raport: folder `omniscanner_reports/` obok skryptu (`raport_*.html`, `wyniki_*.json`, opcjonalnie `.csv`).
+Raport: folder `omniscanner_reports/` obok skryptu (`raport_*.html`, `wyniki_*.json`, opcjonalnie `.csv`, `error_*.log`).
 Wymagany **Python 3.8+**, brak zewnętrznych zależności.
 
 ### Tryby skanowania
@@ -41,6 +42,8 @@ Wymagany **Python 3.8+**, brak zewnętrznych zależności.
 | `--out FOLDER` | Gdzie zapisać raporty |
 | `--csv` | Dodatkowo zapisz CSV |
 | `--no-cache` | Wyłącz cache hashy |
+| `--workers N` | Równoległy full-hash w N procesach (domyślnie 1) |
+| `--export-copies FILE` | Zapisz ścieżki kopii (po jednej w linii) do pliku tekstowego |
 
 ---
 
@@ -74,7 +77,7 @@ Potok trzyetapowy. Każdy kolejny etap czyta więcej danych, ale dostaje coraz m
 
 * Wykrywane są tylko duplikaty **bajt w bajt**. Ten sam film w innym kodeku, zdjęcie po zmianie rozmiaru lub z innym EXIF to dla skanera *różne pliki* (podobieństwo percepcyjne jest w planach).
 * Linki symboliczne są pomijane, nie są śledzone.
-* Skanowanie jest jednowątkowe (świadomie: na HDD wątki zwykle spowalniają odczyt).
+* Pełny hash można równoległować flagą `--workers N` (domyślnie 1 proces; na HDD jedno wątkowość bywa bezpieczniejsza).
 
 ---
 
@@ -88,20 +91,23 @@ python setup_test.py                              # demo do ręcznego obejrzenia
 ```
 omni_scanner.py          # punkt wejścia (kompatybilny z v1.4)
 omniscanner/
+  __init__.py            # wersja, NullHandler
+  __main__.py            # `python -m omniscanner`
   config.py              # rozszerzenia, tryby, wykluczenia
   models.py              # FileInfo, Entry, DuplicateGroup, enumy
   scanner.py             # os.scandir, filtry, rejestr błędów
   hashing.py             # hash próbki, pełny SHA-256, cache SQLite
   grouping.py            # potok rozmiar→próbka→pełny hash, wybór oryginału
   core.py                # run_scan()
-  report.py + templates/ # JSON, HTML, CSV
+  report.py + templates/ # JSON, HTML, CSV (+ tryb ciemny, drukowanie, wykres)
   cli.py, progress.py
-tests/                   # 25 testów (regresje po błędach z v1.4)
+tests/                   # 33 testów (regresje, benchmarki, export-copies, workers)
 ```
 
 ## 📜 Historia zmian
 
 **1.5 "Safe Edition"**: sugestie per grupa (zawsze jeden oryginał), pomijanie hardlinków i folderów systemowych, escapowanie raportu, walidacja trybu, potok z hashem próbki, cache SQLite, postęp w bajtach z ETA, logowanie błędów, `argparse`, JSON/CSV, nowe formaty (HEIC, WEBP, WEBM, MTS…), testy, modularna struktura.
+**1.5.0 (dodatkowo)**: `python -m omniscanner` (`__main__.py`), `session_id` per wywołanie (brak nadpisywania raportów), `st_dev`/`st_ino` + dedup hardlinków bez ponownego `os.stat()`, `--workers N` równoległy full-hash (`ProcessPoolExecutor`), `--export-copies FILE`, HTML: tryb ciemny (`localStorage`), drukowanie wszystkich grup (`beforeprint`/`afterprint`), wykres wasted-space po stronie klienta, `__all__` we wszystkich modułach, polskie docstringi, 33 testy + benchmarki, CI matrix Python 3.8/3.10/3.12/3.13.
 **1.4 "Multimedia Edition"**: wsparcie dla wideo, kolory w raporcie.
 
 **Autor:** JoachimWilk
