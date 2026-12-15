@@ -26,8 +26,15 @@ _SPLIT = re.compile(r"[\\/]+")
 # "kopia_foto", "foto - Copy", "foto (1)" – ale nie "Copyright" ani "Contemporary"
 _COPY_NAME = re.compile(r"(?i)(^|[^a-z0-9])(copy|kopia|kopie)([^a-z0-9]|$)|\(\d+\)\s*$")
 
+__all__ = ["JUNK_FOLDERS", "analyze_path", "build_group", "find_duplicates"]
+
 
 def analyze_path(path: str) -> Tuple[List[str], bool]:
+    """Rozbij ścieżkę na foldery i nazwę; zwróć listę folderów-śmieci oraz flagę nazwy-kopii.
+
+    Porównuje CAŁE nazwy folderów (nie podciągi), więc np. "Templates_wesele"
+    ani "Copyright" nie są błędnie rozpoznawane.
+    """
     *folders, name = _SPLIT.split(path)       # niezależnie od systemu: obsługuje / i \
     stem = os.path.splitext(name)[0]
     junk = [seg for seg in folders if seg.lower() in JUNK_FOLDERS]
@@ -77,6 +84,10 @@ def _digest(
     fi: FileInfo, kind: str, cache: HashCache, stats: ScanStats,
     on_bytes: Optional[Callable[[int], None]] = None,
 ) -> Optional[str]:
+    """Zwróć digest (z cache lub przez full_hash/sample_hash) dla jednego pliku.
+
+    Przy błędzie OSError zapisuje błąd w stats i zwraca None.
+    """
     cached = cache.get(fi, kind)
     if cached:
         if on_bytes and kind == "full":
@@ -111,6 +122,11 @@ def find_duplicates(
     say: Callable[[str], None] = lambda _m: None,
     workers: int = 1,
 ) -> List[DuplicateGroup]:
+    """Główny potok wykrywania duplikatów (rozmiar → próbka → pełny hash).
+
+    Zwraca listę DuplicateGroup posortowanych malejąco po odzyskiwalnym miejscu.
+    workers > 1 włącza równoległą weryfikację full-hash w podprocesach.
+    """
     by_size: Dict[int, List[FileInfo]] = defaultdict(list)
     for fi in files:
         by_size[fi.size].append(fi)

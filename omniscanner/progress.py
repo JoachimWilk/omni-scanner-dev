@@ -4,8 +4,11 @@ from __future__ import annotations
 import sys
 import time
 
+__all__ = ["fmt_bytes", "fmt_eta", "Progress"]
+
 
 def fmt_bytes(n: float) -> str:
+    """Sformatuj liczbę bajtów w czytelną formę (B, KB, MB, GB, TB)."""
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if n < 1024 or unit == "TB":
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
@@ -14,6 +17,7 @@ def fmt_bytes(n: float) -> str:
 
 
 def fmt_eta(seconds: float) -> str:
+    """Sformatuj pozostały czas (sekundy) jako HH:MM:SS lub MM:SS."""
     seconds = int(max(seconds, 0))
     h, rem = divmod(seconds, 3600)
     m, s = divmod(rem, 60)
@@ -21,6 +25,11 @@ def fmt_eta(seconds: float) -> str:
 
 
 class Progress:
+    """Pasek postępu liczony w plikach lub bajtach, z wyświetlaniem ETA.
+
+    Odświeża wyjście co maksymalnie 0.25 s, aby nie zalewać terminala.
+    """
+
     def __init__(self, label: str, total: int, unit: str = "files", enabled: bool = True):
         self.label, self.total, self.unit = label, max(total, 0), unit
         self.enabled = enabled and self.total > 0

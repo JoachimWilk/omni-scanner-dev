@@ -16,6 +16,8 @@ from .core import run_scan
 from .progress import fmt_bytes
 from .report import build_data, write_csv, write_html, write_json, write_copies
 
+__all__ = ["build_parser", "normalize_path", "main"]
+
 def _enable_ansi() -> bool:
     """Włącza kolory ANSI (Windows 10+ przez WinAPI, bez hacka os.system(''))."""
     if os.name != "nt":
@@ -40,6 +42,7 @@ class Colors:
 
 
 def normalize_path(raw: str) -> str:
+    """Wyczyść ścieżkę (usuń cudzysłowy, rozwiń ~ i zamień na bezwzględną)."""
     p = raw.strip().strip('"').strip("'")
     if os.name == "nt" and re.fullmatch(r"[A-Za-z]:", p):
         p += "\\"
@@ -47,6 +50,7 @@ def normalize_path(raw: str) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Zbuduj parser argumentów CLI z flagami skanowania, wyjścia, cache i workerów."""
     p = argparse.ArgumentParser(
         prog="omniscanner",
         description="Szuka duplikatów plików (bajt w bajt). Skaner nic nie usuwa ani nie modyfikuje.",
@@ -73,6 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _ask_mode(c: Colors) -> str:
+    """Zapytaj użytkownika o tryb skanowania (1-4) i zwróć wybrany klucz."""
     print(f"{c.yellow}Wybierz zakres skanowania:{c.end}")
     for key, (label, _) in MODES.items():
         print(f"  {c.bold}[{key}]{c.end} {label}")
@@ -86,6 +91,7 @@ def _ask_mode(c: Colors) -> str:
 
 
 def _ask_path(c: Colors) -> str:
+    """Zapytaj o ścieżkę folderu do przeskanowania, aż poda istniejącą."""
     while True:
         path = normalize_path(input(f"{c.bold}Podaj ścieżkę (np. D:\\ lub /home/ja/Zdjecia):{c.end} "))
         if os.path.isdir(path):
@@ -98,6 +104,10 @@ def _say(msg: str) -> None:
 
 
 def main(argv: Optional[List[str]] = None, base_dir: Optional[Path] = None) -> int:
+    """Punkt wejścia CLI: rozpozna argumenty lub uruchamia dialog, skanuje i zapisuje raporty.
+
+    Zwraca kod wyjścia (0 = sukces, 1 = błędna ścieżka, 2 = zły --min-size, 130 = przerwano).
+    """
     args = build_parser().parse_args(argv)
     c = Colors(_enable_ansi())
     interactive = args.mode is None or args.path is None

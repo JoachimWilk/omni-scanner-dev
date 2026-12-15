@@ -18,6 +18,7 @@ _TEMPLATE = Path(__file__).with_name("templates") / "report.html"
 
 
 def build_data(result: ScanResult, root: str, mode: str) -> Dict[str, Any]:
+    """Zbuduj słownik danych raportu (źródło prawdy dla JSON/HTML/CSV) ze ScanResult."""
     groups: List[Dict[str, Any]] = []
     for g in result.groups:
         groups.append({
@@ -63,10 +64,12 @@ def _json_safe(data: Dict[str, Any]) -> str:
 
 
 def write_json(path: Path, data: Dict[str, Any]) -> None:
+    """Zapisz dane raportu do pliku JSON (kodowanie ASCII, ensure_ascii)."""
     Path(path).write_text(_json_safe(data), encoding="ascii")
 
 
 def write_html(path: Path, data: Dict[str, Any]) -> None:
+    """Wystrzel HTML z danymi osadzonymi w <script type="application/json"> (XSS-safe)."""
     payload = _json_safe(data)
     # Dane siedzą w <script type="application/json">; neutralizujemy znaki mogące je zamknąć.
     payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
@@ -75,6 +78,7 @@ def write_html(path: Path, data: Dict[str, Any]) -> None:
 
 
 def write_csv(path: Path, data: Dict[str, Any]) -> None:
+    """Zapisz raport CSV: grupa, digest, rozmiar, akcję, typ, ścieżkę, wskazówki."""
     with open(path, "w", newline="", encoding="utf-8", errors="backslashreplace") as f:
         w = csv.writer(f)
         w.writerow(["group", "digest", "size_bytes", "action", "type", "path", "hints"])

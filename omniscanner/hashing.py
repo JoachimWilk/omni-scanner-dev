@@ -12,12 +12,18 @@ from .models import FileInfo
 
 log = logging.getLogger("omniscanner")
 
+__all__ = ["CHUNK_SIZE", "SAMPLE_SIZE", "FULL_ONLY_MAX", "full_hash", "sample_hash", "HashCache"]
+
 CHUNK_SIZE = 1024 * 1024          # 1 MB – rozsądny rozmiar bufora dla dysków i SSD
 SAMPLE_SIZE = 64 * 1024           # 64 KB na każdą z 3 próbek
 FULL_ONLY_MAX = 3 * SAMPLE_SIZE   # pliki do tego rozmiaru hashujemy od razu w całości
 
 
 def full_hash(path: str, on_bytes: Optional[Callable[[int], None]] = None) -> str:
+    """Oblicz pełny SHA-256 pliku w trybie niebuforowanym (readinto).
+
+    Jeśli podano on_bytes, jest wywoływane po każdym fragmencie (postęp w bajtach).
+    """
     sha = hashlib.sha256()
     buf = bytearray(CHUNK_SIZE)
     view = memoryview(buf)
@@ -50,10 +56,14 @@ def sample_hash(path: str, size: int) -> str:
 
 
 class HashCache:
-    """Cache hashy: klucz = (ścieżka, rodzaj) + ważność = (rozmiar, mtime_ns).
-    Powtórny skan nie czyta ponownie niezmienionych plików. path=None => cache wyłączony."""
+    """Trwały cache hashy w SQLite: klucz = (ścieżka, rodzaj), ważność = (rozmiar, mtime_ns).
+
+    Powtórny skan nie czyta ponownie niezmienionych plików. path=None => cache wyłączony.
+    Zapis zatwierdzany co 500 wpisów; kontekst 'with' gwarantuje zapis po Ctrl+C.
+    """
 
     def __init__(self, db_path: Optional[Path]):
+        """Otwórz (lub utwórz) bazę cache pod db_path; None wyłącza cache."""
         self._conn: Optional[sqlite3.Connection] = None
         self._pending = 0
         if db_path is None:
@@ -73,6 +83,7 @@ class HashCache:
             log.warning("Cache hashy wyłączony: %s", exc)
 
     def get(self, fi: FileInfo, kind: str) -> Optional[str]:
+        """Zwróć buforowany digest jeśli klucz (path, kind, size, mtime_ns) się zgadza."""
         if self._conn is None:
             return None
         try:
@@ -85,6 +96,7 @@ class HashCache:
         return row[0] if row else None
 
     def put(self, fi: FileInfo, kind: str, digest: str) -> None:
+        """Wstaw/nadpisz wpis w cache i zatwierdź transakcję co 500 wpisów."""
         if self._conn is None:
             return
         try:
@@ -100,6 +112,7 @@ class HashCache:
             log.warning("Zapis do cache nie powiódł się: %s", exc)
 
     def close(self) -> None:
+        """Zatwierdź i zamknij połączenie z bazą cache."""
         if self._conn is not None:
             try:
                 self._conn.commit()
