@@ -110,6 +110,30 @@ class PipelineTests(TmpCase):
         self.assertEqual(r.stats.errors, 1)
         self.assertEqual(len(r.groups), 1)
 
+    def test_workers_parallel_matches_single_threaded(self):
+        """Równoległy full-hash (workers=2) znajduje te same grupy co pojedynczy wątek."""
+        self.make("a/foto.jpg", b"x" * 2048)
+        self.make("b/kopia_foto.jpg", b"x" * 2048)
+        self.make("c/unikalne.jpg", b"u" * 2048)
+        single = run_scan(str(self.root), IMG, workers=1)
+        parallel = run_scan(str(self.root), IMG, workers=2)
+        self.assertEqual(self.names(single.groups), self.names(parallel.groups))
+        self.assertEqual(single.wasted, parallel.wasted)
+
+    def test_large_files_over_10mb(self):
+        """Pliki >10 MB idą przez ścieżkę próbki; pełny hash rozstrzyga różnicę poza próbkami."""
+        size = 11 * 1024 * 1024
+        data = os.urandom(size)
+        self.make("a.jpg", data)
+        self.make("b.jpg", data)
+        c = bytearray(data)
+        c[1_000_000] ^= 0xFF  # poza trzema 64-KB próbkami (start/środek/koniec)
+        self.make("c.jpg", bytes(c))
+        self.assertGreater(size, hashing.FULL_ONLY_MAX)
+        r = run_scan(str(self.root), IMG)
+        self.assertEqual(len(r.groups), 1)
+        self.assertEqual(self.names(r.groups), [["a.jpg", "b.jpg"]])
+
 
 class CacheTests(TmpCase):
     def test_second_run_does_not_reread_files(self):

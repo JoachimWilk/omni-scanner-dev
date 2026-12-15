@@ -38,6 +38,12 @@ POSIX_EXCLUDED_PATHS = frozenset({"/proc", "/sys", "/dev", "/run"})
 
 GIANT_THRESHOLD = 100 * 1024 * 1024  # 100 MB – próg filtra "Giganty" w raporcie
 
+__all__ = [
+    "PHOTO_EXT", "DOCS_EXT", "VIDEO_EXT", "MODES", "SYSTEM_DIR_NAMES",
+    "POSIX_EXCLUDED_PATHS", "GIANT_THRESHOLD", "resolve_mode", "mode_label",
+    "get_file_type", "parse_size", "is_posix",
+]
+
 
 def resolve_mode(choice: str) -> Optional[FrozenSet[str]]:
     """Zwraca zestaw rozszerzeń dla trybu (None = wszystko). Rzuca ValueError przy złym wyborze."""
@@ -48,10 +54,12 @@ def resolve_mode(choice: str) -> Optional[FrozenSet[str]]:
 
 
 def mode_label(choice: str) -> str:
+    """Zwróci etykietę trybu skanowania (np. "Tylko Zdjęcia") dla podanego klucza."""
     return MODES[str(choice).strip()][0]
 
 
 def get_file_type(ext: str) -> FileType:
+    """Sklasyfikuj rozszerzenie pliku jako photo/video/doc/other."""
     ext = ext.lower()
     if ext in PHOTO_EXT:
         return FileType.PHOTO
@@ -72,4 +80,5 @@ def parse_size(text: str) -> int:
 
 
 def is_posix() -> bool:
+    """Zwróć True dla systemów POSIX (wszystkie poza Windows/nt)."""
     return os.name != "nt"

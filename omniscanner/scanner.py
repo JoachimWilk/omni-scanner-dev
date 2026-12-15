@@ -15,9 +15,13 @@ log = logging.getLogger("omniscanner")
 _REPARSE_POINT = 0x400            # junction / symlink
 _CLOUD_FLAGS = 0x1000 | 0x40000 | 0x400000  # OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS
 
+__all__ = ["ScanStats", "scan"]
+
 
 @dataclass
 class ScanStats:
+    """Statystyki przebiegu skanowania (liczniki folderów, plików i błędów)."""
+
     dirs_scanned: int = 0
     dirs_excluded: int = 0
     files_seen: int = 0
@@ -29,6 +33,7 @@ class ScanStats:
     error_samples: List[str] = field(default_factory=list)
 
     def record_error(self, path: str, exc: BaseException) -> None:
+        """Zanotuj błąd odczytu ścieżki (np. brak uprawnień) w statystykach i logu."""
         self.errors += 1
         if len(self.error_samples) < 5:
             self.error_samples.append(f"{path!r}: {exc}")
@@ -110,4 +115,4 @@ def scan(
 
                 stats.files_matched += 1
                 stats.bytes_matched += st.st_size
-                yield FileInfo(entry.path, st.st_size, st.st_mtime_ns)
+                yield FileInfo(entry.path, st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino)
